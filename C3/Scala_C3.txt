@@ -1,0 +1,2034 @@
+Patrones de Diseño---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+trait, clase abstracta, clase concreta, case class, object, objeto: Es más fácil entenderlo con un ejemplo
+trait Logger:                                     // trait
+  def log(msg: String): Unit
+
+abstract class BaseLogger extends Logger:         // clase abstracta
+  def prefijo: String                             // método sin cuerpo (abstracto)
+  override def log(msg: String): Unit =
+    println(prefijo + msg)                             
+
+class RealLogger extends Logger:                  // clase concreta
+  override def log(msg: String): Unit = println(msg)
+
+class ErrorLogger extends BaseLogger:             // clase concreta (implementa lo que faltaba)
+  override def prefijo: String = "[ERROR] "
+
+object NullLogger extends Logger:                 // object
+  override def log(msg: String): Unit = ()
+
+case class Mensaje(texto: String, nivel: Int)     // case class
+
+val a = new RealLogger                            // a es un objeto (instancia de RealLogger)
+val b = new RealLogger                            // b es otro objeto (instancia de RealLogger)
+val c = new ErrorLogger                           // c es un objeto (instancia de ErrorLogger)
+val m = Mensaje("hola", 1)                        // m es un objeto (instancia de Mensaje)
+
+
+
+Adapter: Es un patrón de diseño que sirve para que una clase con métodos distintos a los que espera el cliente se pueda usar como si tuviera los métodos esperados. Funciona como un "traductor" entre dos interfaces.
+
+La idea es que hay un trait que el cliente sabe usar (el trait tiene métodos), y una clase exportada (Ej: una clase de una librería externa que no podemos modificar) que hace lo que necesitamos, pero con otros nombres de métodos u otros tipos.
+En vez de modificar el cliente o la clase exportada, se crea una clase adaptadora que extiende el trait que el cliente sabe usar y, por dentro, llama a los métodos de la clase existente.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos el ejemplo de los enemigos que veremos en "Factory Method", pero ahora queremos agregar una clase Dragón que viene de una librería externa.
+
+Tenemos el siguiente trait
+trait Enemy:
+  def nombre: String
+  def vida: Int
+  def atacar(): String
+
+Queremos trabajar con la siguiente clase exportada
+class Dragon:                                      
+  def getName(): String = "Dragón"
+  def hitPoints(): Double = 500.0                  // devuelve Double, no Int
+  def breatheFire(): String = "El dragón lanza fuego"
+
+Así, el cliente no puede usar Dragon como Enemy porque Dragon no extiende Enemy y sus métodos tienen otros nombres y tipos.
+
+
+1) La clase adaptadora (adapter), extiende el trait que el cliente sabe usar, tiene como parámetro un objeto de la clase exportada, e implementa los métodos del trait que el cliente sabe usar llamando al método equivalente de la clase exportada (convirtiendo tipos si hace falta).
+Ej:
+class DragonAdapter(dragon: Dragon) extends Enemy:
+  override def nombre: String = dragon.getName()
+  override def vida: Int = dragon.hitPoints().toInt     // convierte Double a Int
+  override def atacar(): String = dragon.breatheFire()
+
+
+2) Para usarlo, se crea un objeto de la clase exportada, se envuelve en el adaptador, y se le pasa al cliente.
+Ej:
+def pelear(enemy: Enemy): Unit =                  // el cliente solo conoce Enemy
+  println(s"Peleando contra ${enemy.nombre} (vida: ${enemy.vida})")
+  println(enemy.atacar())
+
+val dragon = new Dragon
+pelear(new DragonAdapter(dragon))
+// Peleando contra Dragón (vida: 500)
+// El dragón lanza fuego
+
+
+
+Proxy: Es un patrón de diseño que sirve para poner un objeto intermediario (el proxy) entre el cliente y un objeto. 
+El proxy tiene los mismos métodos que el objeto, así que el cliente lo usa sin notar la diferencia, pero el proxy controla el acceso al objeto (Ej: puede retrasar su creación, revisar permisos, guardar resultados, registrar los usos, etc.)
+
+La idea es que el cliente le habla al proxy creyendo que es el objeto, y el proxy decide cuándo y cómo pasarle la llamada al objeto, haciendo algo extra antes o después.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos imágenes que tardan mucho en cargarse desde el disco, y queremos cargarlas solo cuando de verdad se van a mostrar.
+
+
+1) Un trait (subject) con los métodos que tienen el objeto y el proxy.
+Ej:
+trait Imagen:
+  def mostrar(): Unit
+
+
+2) La clase del objeto (real subject) que extiende el trait de 1), y hace el trabajo de verdad.
+Ej:
+class ImagenReal(archivo: String) extends Imagen:
+  println(s"Cargando $archivo desde el disco...")   
+  override def mostrar(): Unit = println(s"Mostrando $archivo")
+
+
+3) La clase proxy que extiende el trait de 1), guarda una referencia al objeto (o lo que necesita para crearlo), e implementa cada método haciendo algo extra y luego pasándole la llamada al objeto.
+Ej:
+class ImagenProxy(archivo: String) extends Imagen:
+  private var real: ImagenReal = null       // todavía no se crea el objeto real
+
+  override def mostrar(): Unit =
+    if real == null then
+      real = new ImagenReal(archivo)        // se crea solo la primera vez que se necesita
+    real.mostrar()                          // le pasa la llamada al objeto real
+
+
+4) Para usarlo, el cliente usa el proxy como si fuera el objeto.
+Ej:
+val imagenes: List[Imagen] = List(new ImagenProxy("a.png"), new ImagenProxy("b.png"))
+// no se carga nada todavía
+
+imagenes(0).mostrar()
+// Cargando a.png desde el disco...
+// Mostrando a.png
+
+imagenes(0).mostrar()
+// Mostrando a.png          (ya estaba cargada, no se vuelve a cargar)
+// b.png nunca se mostró, así que nunca se cargó
+
+
+
+Observer con tipos seguros (generics): Es un patrón de diseño que sirve para que, cuando un objeto cambia, se avise automáticamente a todos los objetos que están interesados en ese cambio.
+
+La idea es que hay un objeto observado (el sujeto) y varios objetos que quieren enterarse de sus cambios (los observadores). 
+Los observadores se suscriben al sujeto, y cada vez que el sujeto cambia, recorre su colección de observadores y les avisa a todos.
+Así, el sujeto no necesita saber qué hace cada observador con el aviso, solo sabe que tiene que avisarles.
+
+Se usa un parámetro de tipo T, que es el tipo del dato que se avisa, común al sujeto y a sus observadores. 
+Así, el compilador asegura que un sujeto que avisa datos de tipo T solo acepte observadores de tipo T (que esperan el mismo tipo de dato), y se evita el downcasting.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos un juego donde, cada vez que cambia la vida del jugador, hay que actualizar la barra de vida en pantalla y reproducir un sonido (Los observadores son la barra de vida en pantalla y lo que reproduce el sonido, el sujeto es el jugador, y el dato que se avisa es la vida, así que T = Int)
+
+
+1) Un trait Observer[T] que tiene el método que el sujeto usa para avisarle a cada observador. Ese método recibe el dato que cambió, de tipo T.
+Ej:
+trait Observer[T]:
+  def actualizar(dato: T): Unit
+
+
+2) La clase del sujeto (subject) guarda una colección de observadores de tipo T, tiene métodos para agregar y quitar observadores de esa colección, y tiene un método que avisa a todos los observadores utilizando el método que está en el trait Observer[T].
+Luego, en los métodos que necesitan avisar se usa el método que avisa.
+Ej:
+import scala.collection.mutable
+
+class Jugador:
+  private var vida: Int = 100
+  private val observadores = mutable.ListBuffer.empty[Observer[Int]]
+
+  def suscribir(o: Observer[Int]): Unit = observadores += o     // agrega un observador
+  def desuscribir(o: Observer[Int]): Unit = observadores -= o   // saca un observador
+
+  private def notificar(): Unit =
+    observadores.foreach(o => o.actualizar(vida))          // avisa a todos los observadores
+
+  def recibirDaño(d: Int): Unit =
+    vida -= d
+    notificar()                                            // cambió la vida y avisa a los observadores
+
+
+3) Las clases de los observadores deben extender el Observer[T] con el mismo tipo que usa el sujeto, e implementar qué hacer cuando reciben el aviso (el método del trait Observer[T]).
+Ej:
+// Observador 1
+class BarraDeVida extends Observer[Int]:
+  override def actualizar(vida: Int): Unit = println(s"Barra de vida: $vida")
+
+// Observador 2
+class Sonido extends Observer[Int]:
+  override def actualizar(vida: Int): Unit =
+    if vida < 30 then println("Sonido: ¡alerta, vida baja!")
+
+
+4) Para usarlo
+Primero, se crea el sujeto
+Ej: val jugador = new Jugador
+
+Segundo, se le suscriben los observadores al sujeto
+Ej: 
+jugador.suscribir(new BarraDeVida)
+jugador.suscribir(new Sonido)
+
+Tercero, cuando el sujeto cambia, los observadores se enteran
+Ej:
+jugador.recibirDaño(50)
+
+
+
+State: Es un patrón de diseño que sirve para que un objeto cambie su comportamiento (lo que hacen sus métodos cuando se llaman) cuando cambia su estado (cambian los valores de sus atributos), como si cambiara de clase.
+
+La idea es que, en vez de tener muchos if o match revisando en qué estado está el objeto en cada método, cada estado se escribe como una clase aparte que sabe cómo comportarse.
+
+El objeto (el contexto) guarda cuál es su estado actual y le delega los métodos.
+
+Para que el objeto cambie de comportamiento, solo debe cambiar su estado actual por otro.
+
+Si en un estado una acción no está permitida (una transición inválida), el estado lanza una excepción, y el contexto la captura para mostrar un mensaje en vez de detener el programa.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos un jugador que se comporta distinto según si está normal, herido o muerto.
+
+
+1) Un trait con los métodos que cambian según el estado del objeto.
+Ej:
+trait EstadoJugador:
+  def atacar(): String
+  def recibirDaño(j: Jugador, d: Int): Unit
+
+
+2) Una excepción para las acciones que no están permitidas en un estado.
+Ej:
+class InvalidTransitionException(accion: String, estado: String)
+  extends Exception(s"No se puede '$accion' en el estado '$estado'")
+
+
+3) Una clase (u object) por cada estado, que extiende el trait de 1) e implementa los métodos del objeto en ese estado y cuando corresponde, le cambia el estado al contexto.
+Si una acción no está permitida en ese estado, lanza la excepción de 2) con throw.
+Ej:
+object Normal extends EstadoJugador:
+  override def atacar(): String = "Ataque fuerte"
+  override def recibirDaño(j: Jugador, d: Int): Unit =
+    j.vida -= d
+    if j.vida <= 0 then j.estado = Muerto
+    else if j.vida < 50 then j.estado = Herido     // cambia de estado
+
+object Herido extends EstadoJugador:
+  override def atacar(): String = "Ataque débil"
+  override def recibirDaño(j: Jugador, d: Int): Unit =
+    j.vida -= d
+    if j.vida <= 0 then j.estado = Muerto          // cambia de estado
+
+object Muerto extends EstadoJugador:
+  override def atacar(): String =
+    throw InvalidTransitionException("atacar", "Muerto")         // acción no permitida
+  override def recibirDaño(j: Jugador, d: Int): Unit =
+    throw InvalidTransitionException("recibir daño", "Muerto")   // acción no permitida
+
+
+4) La clase del objeto (contexto), que guarda su estado actual y le delega los métodos.
+Cuando delega, captura la excepción con try/catch, para mostrar el mensaje en vez de detener el programa.
+Ej:
+class Jugador:
+  var vida: Int = 100
+  var estado: EstadoJugador = Normal                       // estado inicial
+
+  def atacar(): String =
+    try estado.atacar()                                    // delega en el estado actual
+    catch case e: InvalidTransitionException => e.getMessage   // si falla, devuelve el mensaje
+
+  def recibirDaño(d: Int): Unit =                          // No necesita recibir el jugador, porque ya está dentro del jugador.
+    try estado.recibirDaño(this, d)
+    catch case e: InvalidTransitionException => println(e.getMessage)
+
+
+5) Para usarlo, se crea el objeto y se usan sus métodos. 
+El comportamiento cambia solo según el estado en que esté.
+Ej:
+val jugador = new Jugador
+jugador.atacar()          // "Ataque fuerte"
+jugador.recibirDaño(60)   // vida 40 -> pasa a Herido
+jugador.recibirDaño(50)   // vida -10 -> pasa a Muerto
+jugador.atacar()          // "No se puede 'atacar' en el estado 'Muerto'"
+jugador.recibirDaño(10)   // imprime "No se puede 'recibir daño' en el estado 'Muerto'"
+
+
+
+Template: Es un patrón de diseño que sirve para definir los pasos de un algoritmo en una clase padre, dejando que las clases hijas implementen algunos de esos pasos a su manera, sin cambiar el orden general del algoritmo.
+
+La idea es que el "esqueleto" del algoritmo (qué pasos hay y en qué orden) se escribe una sola vez en la clase padre, y cada clase hija solo completa los pasos que cambian.
+Así se evita repetir el código que es igual en todas.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos el ejemplo de preparar bebidas, donde preparar té y preparar café tienen los mismos pasos generales (hervir agua, preparar, servir, agregar extras), pero algunos pasos cambian.
+
+
+1) Un trait o clase abstracta con un método plantilla (template method), que llama a los pasos en orden (cada paso es un método). 
+Se marca como final para que las clases hijas no puedan cambiar el orden.
+Ej:
+trait Bebida:
+  final def preparar(): Unit =	// método plantilla
+    hervirAgua()
+    prepararBase()
+    servir()
+    agregarExtras()
+
+
+2) En el mismo trait o clase abstracta de 1), se definen los pasos (cada paso es un método)
+- Los pasos que son iguales para todos los hijos se implementan en el trait.
+- Los pasos que cambian entre los hijos se dejan abstractos (sin cuerpo), para que cada clase hija los implemente.
+- Opcionalmente se pueden poner hooks, los cuales son pasos con una implementación por defecto que las clases hijas pueden reemplazar si quieren.
+Ej:
+trait Bebida:
+  final def preparar(): Unit =
+    hervirAgua()
+    prepararBase()
+    servir()
+    agregarExtras()
+
+  def hervirAgua(): Unit = println("Hirviendo agua")   // igual para todos
+  def servir(): Unit = println("Sirviendo en la taza") // igual para todos
+  def prepararBase(): Unit                             // abstracto
+  def agregarExtras(): Unit = ()                       // hook 
+
+
+3) Cada clase hija extiende el trait o la clase abstracta de 1) e implementa los pasos abstractos (y, si quiere, reemplaza los hooks con override).
+Ej:
+class Te extends Bebida:
+  override def prepararBase(): Unit = println("Remojando la bolsa de té")
+
+class Cafe extends Bebida:
+  override def prepararBase(): Unit = println("Filtrando el café")
+  override def agregarExtras(): Unit = println("Agregando leche y azúcar")
+
+
+4) Para usarlo, 
+Primero, hay que crear una instancia de la clase hija usando new
+Ej: val te = new Te()      
+
+Segundo, hay que usar el método plantilla
+Ej: te.preparar(), "Hirviendo agua", "Remojando la bolsa de té", "Sirviendo en la taza", ().
+
+
+
+Composite: Es un patrón de diseño que sirve para tratar igual a un elemento individual y a un grupo de elementos. Se usa cuando los datos tienen forma de árbol, donde un grupo puede contener elementos simples u otros grupos.
+
+La idea es que con Composite, un elemento simple y el grupo tengan las mismas operaciones, así el usuario que usa las operaciones no necesita saber si la está usando sobre un elemento simple o sobre un grupo.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos el ejemplo de archivos y carpetas, donde una carpeta (grupo) puede contener archivos (elementos simples) y otras carpetas (grupos), y con una operación queremos saber el tamaño de archivos o de carpetas de la misma forma.
+
+
+1) Un trait Componente donde los métodos son las operaciones que tienen en común los elementos simples y los grupos.
+Ej:
+trait Componente:
+  def tamaño: Int
+
+
+2) Una clase para el elemento simple (hoja) que extiende el trait Componente y que dentro definimos como método directamente la operación.
+Ej:
+class Archivo(val nombre: String, val peso: Int) extends Componente:
+  override def tamaño: Int = peso
+
+
+3) Una clase para el grupo (compuesto) que extiende el trait Componente, que tiene como uno de sus parámetros una colección de elementos del trait Componente, y que dentro definimos como método la operación pero esta delega la operación a cada uno de sus hijos.
+Ej:
+class Carpeta(val nombre: String, val hijos: List[Componente]) extends Componente:
+  override def tamaño: Int = hijos.map(h => h.tamaño).sum
+
+
+4) Para usar una operación sobre un elemento simple o sobre un grupo
+Primero, hay que armar el árbol
+Ej: 
+val fotos = Carpeta("fotos", List(Archivo("foto.png", 300)))
+val raiz  = Carpeta("raiz", List(fotos, Archivo("notas.txt", 20)))
+
+Segundo, hay que usar la operación sobre el elemento simple o sobre el grupo
+Ej:
+Archivo("notas.txt", 20).tamaño devuelve 20
+raiz.tamaño devuelve 320
+
+
+Nótese que la operación es recursiva, así cada carpeta le pregunta a sus hijos, y si un hijo es carpeta, le pregunta a los suyos, hasta llegar a los archivos.
+
+
+Hay casos donde en el paso 3) la colección no necesariamente va en el parámetro de la clase para el grupo sino que en esa clase se definen métodos para agregar elementos y esa acción se hace durante el desarrollo del programa.
+Ej:
+import scala.collection.mutable
+
+// Componente: trait común
+trait Componente:
+  val nombre: String
+  def tree(indent: String = ""): String   // indent = "" es el valor por defecto
+
+// Hoja: elemento simple
+class Archivo(override val nombre: String) extends Componente:
+  override def tree(indent: String): String =
+    s"${indent}- $nombre\n"               // devuelve solo su nombre con la sangría
+
+// Compuesto: grupo
+class Carpeta(override val nombre: String) extends Componente:
+  private val hijos = mutable.ListBuffer.empty[Componente]   // hijos (empieza vacía)
+
+  def add(hijo: Componente): Unit =
+    hijos += hijo                         // agrega un hijo
+
+  def remove(hijo: Componente): Unit =
+    hijos -= hijo                         // saca un hijo
+
+  override def tree(indent: String): String =
+    var result = s"${indent}+ $nombre\n"  // su propio nombre
+    val childIndent = indent + "  "       // los hijos van con 2 espacios más
+    for hijo <- hijos do
+      result += hijo.tree(childIndent)    // delega en cada hijo
+    result
+
+// Ejemplo de uso
+@main def runTreeDemo(): Unit =
+  val root  = new Carpeta("root")
+  val src   = new Carpeta("src")
+  val main  = new Carpeta("main")
+  val fileA = new Archivo("A.scala")
+  val fileB = new Archivo("B.scala")
+
+  main.add(fileA)
+  src.add(main)
+  root.add(src)
+  root.add(fileB)
+
+  println(root.tree())
+
+// Imprime:
+// + root
+//   + src
+//     + main
+//       - A.scala
+//   - B.scala
+
+
+
+Null Object: Es un patrón de diseño que sirve para evitar usar null.
+En vez de null, se usa un objeto nulo que tiene los mismos métodos que la clase pero que sus métodos no hacen nada.
+
+La idea es que, sin el patrón Null Object, cada vez que algo puede ser null hay que revisarlo antes de usarlo (pues si no revisamos y es null, el programa falla con NullPointerException). Con este objeto nulo, siempre existe un objeto válido, así que se puede usar sin revisar nada.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos un logger que muestra mensajes.
+
+Sin el patrón Null Object, debemos revisar null cada vez
+Ej:
+class Logger:
+  def log(message: String): Unit =
+    println(s"LOG: $message")
+
+def procesar(logger: Logger): Unit =
+  if logger != null then logger.log("Procesando...")	// Hay que revisar si logger es null o no
+
+
+1) Un trait con los métodos del objeto.
+Ej:
+trait Logger:
+  def log(msg: String): Unit
+
+
+2) Una o más clases extienden el trait de 1) y sus métodos funcionan de verdad.
+Ej:
+class RealLogger extends Logger:
+ override def log(message: String): Unit =
+   println(s"[LOG] $message")
+
+
+3) El objeto nulo es un object que extiende el mismo trait que las clases de 2) pero sus métodos no hacen nada.
+Ej: 
+object NullLogger extends Logger:
+ override def log(message: String): Unit = ()
+
+
+4) Ahora no hay que preocuparse por el Null.
+Ej:
+def procesar(logger: Logger = NullLogger): Unit = // Ahora si no se pasa logger, usa NullLogger
+  logger.log("Procesando...")	
+
+val quiereMensajes = true
+
+val logger: Logger =
+  if quiereMensajes then new RealLogger
+  else NullLogger
+
+procesar(logger) nunca da error.
+
+
+
+Factory Method: Es un patrón de diseño que sirve para separar la creación de los objetos de su uso.
+Se define un método fábrica en un trait, y cada clase hija (cada fábrica) lo implementa creando un tipo de objeto distinto.
+
+La idea es que el código cliente no usa new con clases concretas, sino que recibe una fábrica y a esa fábrica le pide el objeto.
+Así, para agregar un tipo nuevo de objeto solo hay que crear una fábrica nueva.
+
+La idea es que quien usa la fábrica solo pide "dame un objeto de este tipo general" (por ejemplo, un Logger), y la fábrica decide qué clase concreta crear (RealLogger, NullLogger, etc.). 
+Así, si después cambia cómo se crea un objeto, solo hay que modificar su fábrica.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos el ejemplo de enemigos de un juego.
+
+
+1) Un trait producto con los métodos que tienen todos los objetos que se van a crear, y las clases concretas que lo extienden con la respectiva implementación de sus métodos.
+Ej:
+trait Enemy:	// trait producto
+  def nombre: String
+  def vida: Int
+  def atacar(): String
+
+class Vampire extends Enemy:
+  override def nombre: String = "Vampiro"
+  override def vida: Int = 100
+  override def atacar(): String = "El vampiro muerde"
+
+class Zombie extends Enemy:
+  override def nombre: String = "Zombie"
+  override def vida: Int = 60
+  override def atacar(): String = "El zombie araña"
+
+
+2) Un trait fábrica con el método fábrica, que devuelve un objeto del trait producto.
+Ej:
+trait EnemyFactory:
+  def make(): Enemy	// el trait producto es trait Enemy
+
+
+3) Una clase fábrica por cada clase de 1), que extiende el trait fábrica e implementa el método fábrica creando su objeto.
+Ej:
+class VampireFactory extends EnemyFactory:
+  override def make(): Enemy = new Vampire
+
+class ZombieFactory extends EnemyFactory:
+  override def make(): Enemy = new Zombie
+
+
+4) Para usarlo
+El código cliente debe recibir una fábrica del tipo del trait fábrica y a eso le aplica el método fábrica.
+Ej:
+object Game:
+  def battle(factory: EnemyFactory): Unit =
+    val enemy: Enemy = factory.make()
+    println(s"Peleando contra ${enemy.nombre} (vida: ${enemy.vida})")
+    println(enemy.atacar())
+
+Se debe crear la fábrica y se le pasa al cliente
+Ej:
+Game.battle(new VampireFactory)   // pelea contra un Vampire
+
+
+
+Singleton: Es un patrón de diseño que sirve para asegurar que una clase tenga un solo objeto en todo el programa, y dar un punto de acceso global a él.
+
+La idea es que hay cosas de las que solo debe existir un objeto (Ej: Una configuración, una conexión, un logger) pues si existieran varios objetos, podrían quedar con datos distintos entre sí.
+
+En Scala es muy fácil, porque un object ya es un Singleton.
+
+Es más fácil verlo con un ejemplo, usaremos un logger que guarda los mensajes del programa.
+
+1) Se define un object con los datos y métodos que debe tener la única instancia.
+Ej:
+object Logger:
+  private val mensajes = scala.collection.mutable.ListBuffer.empty[String]
+
+  def log(msg: String): Unit =
+    mensajes += msg                // guarda el mensaje
+
+  def mostrar(): Unit =
+    mensajes.foreach(m => println(m))   // imprime todos los mensajes
+
+
+2) Para usarlo, se llama directamente por su nombre, desde cualquier parte del programa.
+Ej:
+Logger.log("Inicio del programa")
+Logger.log("Cargando datos")
+Logger.mostrar()
+
+
+
+Flyweight: Es un patrón de diseño que sirve para ahorrar memoria cuando hay muchísimos objetos parecidos. 
+En vez de que cada objeto tenga todos sus atributos, los atributos que se repiten se tienen una sola vez en un objeto compartido, y todos los objetos que los necesitan apuntan a ese mismo objeto compartido.
+
+La idea es separar los atributos de cada objeto en dos tipos
+*Atributos de estado intrínseco: Atributos que son iguales en muchos objetos y no cambian (Ej: El nombre (si es que se usa el mismo nombre), la imagen y la vida máxima de un tipo de enemigo).
+Se guardan en el objeto compartido (el flyweight).
+
+*Atributos de estado extrínseco: Atributos que son distintos en cada objeto (Ej: La posición de cada enemigo en el mapa).
+Los guarda cada objeto por separado, o se pasan como parámetro a los métodos del flyweight.
+
+
+1) Una clase para el flyweight, con los atributos de estado intrínseco como parámetros inmutables (val), y los métodos que usan ese estado. 
+Si un método también necesita atributos de estado extrínseco, los recibe como parámetros.
+Ej:
+class EnemyType(val nombre: String, val imagen: String, val vidaMax: Int):
+  def dibujar(x: Int, y: Int): Unit =          // x e y (extrínsecos) llegan como parámetro
+    println(s"Dibujando $nombre en ($x, $y)")
+
+
+2) Una fábrica de flyweights, que guarda los flyweights ya creados (en un Map). Además, con un método para pedir un flyweight tal que
+Si le piden un flyweight que ya existe, devuelve el mismo.
+Si le piden un flyweight que no existe, lo crea y lo guarda.
+Ej:
+import scala.collection.mutable
+
+object EnemyTypeFactory:
+  private val tipos = mutable.Map[String, EnemyType]()   // flyweights ya creados
+
+  def get(nombre: String, imagen: String, vidaMax: Int): EnemyType =
+    tipos.getOrElseUpdate(nombre, new EnemyType(nombre, imagen, vidaMax))
+    // si ya existe un tipo con ese nombre, lo devuelve; si no, lo crea y lo guarda
+
+  def cantidad: Int = tipos.size
+
+
+3) Una clase para los objetos individuales, que tiene en sus parámetros los atributos de estado extrínseco (pueden ser val o var) y que tiene una referencia al flyweight compartido. 
+La referencia normalmente se recibe como parámetro, pero la clase también puede pedírsela ella misma a la fábrica al crearse.
+Ej:
+// Referencia como parámetro
+class Enemy(val x: Int, val y: Int, val tipo: EnemyType):
+  def dibujar(): Unit = tipo.dibujar(x, y)   // le pasa su estado extrínseco al flyweight
+
+// Referencia donde la clase la pide
+class Enemy(val x: Int, val y: Int, nombre: String, imagen: String, vidaMax: Int):
+  val tipo: EnemyType = EnemyTypeFactory.get(nombre, imagen, vidaMax)   // la pide aquí
+  def dibujar(): Unit = tipo.dibujar(x, y)
+
+
+4) Para usarlo, se crean los objetos individuales, pasándoles el flyweight que se le pide a la fábrica.
+Ej:
+// Referencia como parámetro
+val e1 = new Enemy(10, 20, EnemyTypeFactory.get("Zombie", "zombie.png", 60))
+val e2 = new Enemy(50, 80, EnemyTypeFactory.get("Zombie", "zombie.png", 60))
+
+
+
+Visitor: Es un patrón de diseño que sirve en OOP para agregar operaciones nuevas sin modificar las clases.
+Como vimos en "Expression Problem", al programar con OOP es fácil agregar nuevos tipos de datos pero es difícil agregar nuevas operaciones, el patrón Visitor nos ayuda con eso.
+
+La idea es que con Visitor, las operaciones salen de las clases y se escriben aparte, cada una en su propio visitante.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos el ejemplo de las figuras que vimos en "Expression Problem".
+
+
+1) Un trait Visitor con un método visitTipoDato por cada tipo de dato.
+Si todas las operaciones retornan el mismo tipo, no se usa parámetro de tipo.
+Si las operaciones retornan distintos tipos, se usa parámetro de tipo.
+Ej:
+trait Visitor[R]:
+  def visitCirculo(c: Circulo): R
+  def visitCuadrado(c: Cuadrado): R
+
+
+2) En la clase de cada tipo de dato se pone un método accept que llama al método respectivo del visitante.
+Ej:
+trait Figura:
+  def accept[R](v: Visitor[R]): R
+
+class Circulo(val r: Double) extends Figura:
+  def accept[R](v: Visitor[R]): R = v.visitCirculo(this)
+
+class Cuadrado(val l: Double) extends Figura:
+  def accept[R](v: Visitor[R]): R = v.visitCuadrado(this)
+
+
+3) Cada operación es un object o clase que extiende el trait Visitor (o trait Visitor[R]) y que dentro definimos los métodos del trait Visitor con sus respectivos cálculos según la operación.
+Si la operación no necesita parámetros ni datos propios (Ej: Área), se usa object.
+Si la operación sí necesita parámetros o necesita guardar datos (Ej: Área escalada), se usa class.
+Ej:
+object Area extends Visitor[Double]:
+  override def visitCirculo(c: Circulo): Double = math.Pi * c.r * c.r
+  override def visitCuadrado(c: Cuadrado): Double = c.l * c.l
+
+object Perimetro extends Visitor[Double]:
+  override def visitCirculo(c: Circulo): Double = 2 * math.Pi * c.r
+  override def visitCuadrado(c: Cuadrado): Double = 4 * c.l
+
+
+4) Para usar una operación sobre un dato
+Primero, hay que crear el dato
+Ej: val f: Figura = Circulo(2)
+
+Segundo, hay que usar el método accept pasándole como parámetro la operación
+Si la operación es un object, se pasa la operación
+Ej: f.accept(Area) devuelve 12,566
+ 
+Si la operación es una clase, hay que crear una instancia de la operación usando new
+Ej: f.accept(new AreaEscalada(2)) devuelve 25,133
+
+Nótese que al llamar a accept ocurre un double dispatch.
+
+
+Para agregar una operación basta con hacer la operación siguiendo el paso 3)
+Ej: Agregamos la operación dibujar
+object Dibujar extends Visitor[String]:
+  override def visitCirculo(c: Circulo): String = "○"
+  override def visitCuadrado(c: Cuadrado): String = "□"
+
+Como ahora hicimos que la OOP se comporte como la Programación Funcional, ahora es difícil agregar nuevos tipos de datos.
+
+
+
+Composite y Visitor: En Composite, cada operación es un método dentro de las clases de los elementos simples o grupos, es decir, es una OOP.
+El problema es que como es una OOP, agregar una operación es difícil (ya lo hemos visto), ahí es donde entra Visitor y logra resolver eso.
+
+Es más fácil ver cómo se arma usando un ejemplo, usaremos el ejemplo de archivos y carpetas, donde una carpeta (grupo) puede contener archivos (elementos simples) y otras carpetas (grupos), y con una operación queremos saber el tamaño de archivos o de carpetas de la misma forma.
+
+
+1) Un trait Visitor como en "Visitor", pero ahora los tipos de datos son el elemento simple y el grupo
+Ej:
+trait Visitor[R]:
+  def visitArchivo(a: Archivo): R
+  def visitCarpeta(c: Carpeta): R
+
+
+2) En el trait Componente y en la clase de cada tipo de dato se pone un método accept que llama el método respectivo del visitante. 
+Debemos respetar que el grupo tiene como uno de sus parámetros una colección de elementos del trait Componente.
+Ej:
+trait Componente:
+  def accept[R](v: Visitor[R]): R
+
+class Archivo(val nombre: String, val peso: Int) extends Componente:
+  override def accept[R](v: Visitor[R]): R = v.visitArchivo(this)
+
+class Carpeta(val nombre: String, val hijos: List[Componente]) extends Componente:
+  override def accept[R](v: Visitor[R]): R = v.visitCarpeta(this)
+
+
+3) Cada operación es un object o clase que extiende el trait Visitor y que dentro definimos los métodos del trait Visitor con sus respectivos cálculos según la operación.
+Si la operación no necesita parámetros ni datos propios (Ej: Área), se usa object
+Si la operación sí necesita parámetros o necesita guardar datos (Ej: Área escalada), se usa class
+
+Debemos respetar que en el grupo, la operación debe delegar la operación a cada uno de los hijos.
+Ej:
+object Tamaño extends Visitor[Int]:
+  override def visitArchivo(a: Archivo): Int = a.peso
+  override def visitCarpeta(c: Carpeta): Int = c.hijos.map(h => h.accept(this)).sum
+
+
+4) Para usar la operación es igual que en "Visitor".
+val fotos = Carpeta("fotos", List(Archivo("foto.png", 300)))
+val raiz  = Carpeta("raiz", List(fotos, Archivo("notas.txt", 20)))
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+
+Pattern matching---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Pattern matching: Revisa qué forma tiene un valor y actúa según eso.
+Se usa de la forma
+valor match
+  case patrón1 => resultado1
+  case patrón2 => resultado2
+  ...
+
+Se prueban los case de arriba hacia abajo y se usa el primero que calce.
+
+Algunos tipos de patrones básicos son
+*ValorExacto: Se cae en ese case si valor=valorExacto.
+Ej:
+x match
+  case 1 => "uno"  // Se cae ahí si x=1
+
+
+*Comodín (cualquiera): Se cae en ese case si no se cayó en los case anteriores
+Ej:
+x match
+  case 1 => "uno"  // Se cae ahí si x=1
+  case _ => "otro" // Se cae ahí si no se cayó en los case anteriores
+
+
+*Sacar datos de Option: 
+Se cae en el case Some(nombre) si el valor es un Some (Ej: Some(5)), se hace nombre=lo de dentro del Some del valor (Ej: nombre=5).  
+Se cae en el case None si el valor es un None.
+Ej:   
+val x: Option[Int] = Some(5)
+x match
+  case Some(n) => "hay un " + n   // Si x es Some, n=x, devuelve "hay un " + n
+  case None    => "no hay nada"   // Si x es None, devuelve "no hay nada"
+
+
+*Sacar datos de case class: Se cae en el case Clase(a, b, ...) si el valor es de esa case class, y sean campo1, campo2, ... los campos de la case class del valor, se hace a=campo1, b=campo2, ... .
+Ej:
+case class Persona(nombre: String, edad: Int)
+
+p match
+  case Persona(n, e) => n + " tiene " + e + " años"  // Se cae ahí si p es una Persona, n=nombre y e=edad
+
+En lo anterior, si p = Persona("Ana", 21), devuelve "Ana tiene 21 años"
+
+
+*Sacar datos de tupla: Se cae en el case (a, b, ...) si el valor es una tupla con esa cantidad de elementos, y sean elem1, elem2, ... los elementos de la tupla del valor, se hace a = elem1, b = elem2, ... .
+Ej:
+val t = (2, 3)
+t match
+  case (a, b) => a + b   // Se cae ahí si t es una tupla de 2 elementos, a=2 y b=3
+
+En lo anterior, devuelve 5.
+
+
+*Sacar datos de listas:
+Se cae en el case Nil si el valor es una lista vacía.
+Se cae en el case x :: xs si el valor es una lista que tiene al menos un elemento, se hace x = primer elemento de la lista del valor, xs = el resto de elementos dentro de la lista (sin el primero) del valor.
+Ej:
+val l = List(1, 2, 3)
+l match
+  case Nil     => "lista vacía"                       // Se cae ahí si l está vacía
+  case x :: xs => "empieza con " + x + " y sigue " + xs  // Se cae ahí si l no está vacía, x = 1, xs = List(2, 3)
+
+En lo anterior, devuelve "empieza con 1 y sigue List(2, 3)".
+
+
+*Por tipo: Se cae en el case nombre: Tipo si el valor es de ese tipo, se hace nombre=valor.
+Ej:
+val v: Any = "hola"
+v match
+  case s: String => s.length   // Se cae ahí si v es un String, s=v
+  case n: Int    => n          // Se cae ahí si v es un Int, n=v
+
+En lo anterior, como v es un String, devuelve 4.
+
+
+*Con condición (guarda): Se cae en el case patrón if condición si el valor calza con el patrón y además se cumple la condición. 
+Si no se cumple, se pasa al siguiente case.
+Ej:
+val x = -4
+x match
+  case n if n > 0 => "positivo"     // Se cae ahí si x > 0, n = x
+  case n if n < 0 => "negativo"     // Se cae ahí si x < 0, n = x
+  case _          => "cero"         // Se cae ahí si no se cayó en los case anteriores
+
+En lo anterior, como x = -4, devuelve "negativo".
+
+
+*Objetos extractores: Se cae en el case Objeto(a, b, ...) si Objeto.unapply(valor) devuelve Some((campo1, campo2, ...)), se hace a = campo1, b = campo2, ... .
+Si Objeto.unapply(valor) devuelve None, no calza y se pasa al siguiente case.
+
+Un objeto extractor es un object con un método unapply, que recibe un valor y trata de separarlo en partes, devuelve Some(partes) si puede y None si no.
+(Las case class traen unapply automáticamente (Ej: por eso funciona case Persona(n, e)))
+
+apply hace lo contrario, construye el valor a partir de las partes.
+
+Ej:
+import java.util.UUID
+
+object CustomerId:
+  def apply(name: String): String = s"$name--${UUID.randomUUID}"   // construye "nombre--uuid"
+  def unapply(customerId: String): Option[(String, String)] =      // separa "nombre--uuid"
+    val parts = customerId.split("--")
+    if parts.length == 2 then Some((parts(0), parts(1)))
+    else None
+
+val customerId = CustomerId("Dusty Springfield")   // "Dusty Springfield--3f2a..."
+customerId match
+  case CustomerId(name, uuid) => println(s"Name: $name, UUID: $uuid")  // Se cae ahí si unapply da Some
+  case _                      => println("Could not extract a name")   // Se cae ahí si unapply da None
+
+
+
+Object: Es un objeto único, se define y se crea al mismo tiempo, así existe una sola vez en todo el programa y no se pueden crear instancias de él.
+
+Ej comparándolo con una clase:
+// clase: es un molde, puedes crear muchas instancias
+class Perro(val nombre: String)
+val a = new Perro("Toby")
+val b = new Perro("Luna")   // dos perros distintos
+
+// object: existe uno solo, no se usa new
+object Calculadora:
+  def sumar(a: Int, b: Int): Int = a + b
+
+Calculadora.sumar(2, 3)     // 5, se usa directamente
+
+
+
+apply: Es un método especial que puede definirse en un object, y es el opuesto de unapply. Recibe partes y construye un valor a partir de ellas. 
+
+Si el object lo tiene, significa que podemos llamar al object como si fuera una función (nombreObjeto(parámetros)) y Scala usa de forma implícita el apply.
+
+Ej:
+object Doble:
+  def apply(x: Int): Int = x * 2
+
+Podemos hacer Doble(5) y devuelve 10 porque Scala de forma implícita hace Doble.apply(5)
+
+
+
+unapply: Es un método especial que puede definirse en un object, y es el opuesto de apply. Recibe un valor y trata de separarlo en partes, devolviendo Some(partes) si puede y None si no. 
+
+Si el object lo tiene, significa que podemos usar el object en un pattern matching (case nombreObjeto(variables) =>) y Scala usa de forma implícita el unapply.
+
+Ej:
+object Par:    // define un object llamado Par
+  def unapply(s: String): Option[(String, String)] =  
+    val partes = s.split(",")     // divide s en cada coma y guarda los pedazos en un Array
+    if partes.length == 2 then Some((partes(0), partes(1))) else None
+// si hay exactamente 2 pedazos, devuelve Some con los dos
+// si no, devuelve None
+
+Podemos hacer
+"hola,chao" match
+  case Par(a, b) => a + " y " + b
+  case _         => "no es un par"
+y devuelve "hola y chao", porque Scala de forma implícita hace Par.unapply("hola,chao"), que da Some(("hola", "chao")), y así a = "hola" y b = "chao".
+Si unapply diera None, se pasaría al siguiente case.
+
+
+
+case class, apply, y unapply: Las case class son clases a las que Scala les crea automáticamente un objeto compañero (un object con el mismo nombre de la case class) con apply y unapply. El apply permite instanciarlas sin escribir new, y el unapply permite usarlas en pattern matching.
+
+Ej:
+Al hacer 
+case class Persona(nombre: String, edad: Int)
+
+Scala crea de forma implícita
+object Persona:
+  def apply(nombre: String, edad: Int): Persona =
+    new Persona(nombre, edad)
+
+  def unapply(p: Persona): Option[(String, Int)] =
+    Some((p.nombre, p.edad))
+
+
+Así, podemos hacer
+val p = Persona("Ana", 21)  
+
+p match
+  case Persona(n, e) => n + " tiene " + e + " años"
+
+
+
+Expression Problem: Es un problema de diseño que surge de la pregunta ¿Cómo hacer que un programa se pueda extender en dos direcciones, agregando nuevos tipos de datos y agregando nuevas operaciones, sin modificar el código que ya existe?
+Es más fácil verlo con un ejemplo.
+
+Supongamos que tenemos figuras (cada figura es un tipo de dato) y operaciones sobre esas figuras.
+            | area   | perimetro
+------------+--------+----------
+Circulo     | pi*r^2 | 2*pi*r
+Cuadrado    | l^2    | 4*l
+
+Ahora queremos agregar un Triangulo (agregar tipo nuevo de dato) y agregar una operación dibujar.
+El problema es que cada estilo de programación (OOP o Programación Funcional) hace fácil una de las dos cosas y hace difícil la otra.
+
+
+Si programamos usando OOP, cada tipo de dato es una class que implementa todas las operaciones
+trait Figura:
+  def area: Double
+  def perimetro: Double
+
+class Circulo(r: Double) extends Figura:
+  def area = math.Pi * r * r
+  def perimetro = 2 * math.Pi * r
+
+class Cuadrado(l: Double) extends Figura:
+  def area = l * l
+  def perimetro = 4 * l
+
+Agregar un tipo de dato nuevo Triangulo es fácil, hay que crear una clase nueva y no tocamos nada de lo que ya existe
+class Triangulo(b: Double, h: Double, ...) extends Figura:
+  def area = b * h / 2
+  def perimetro = ...
+
+Agregar una operación dibujar es difícil, hay que agregar dibujar al trait y así modificar todas las clases que ya existen.
+
+
+Si programamos usando Programación Funcional, cada tipo de dato es una case class y cada operación es una función con pattern matching
+sealed trait Figura
+case class Circulo(r: Double) extends Figura
+case class Cuadrado(l: Double) extends Figura
+
+def area(f: Figura): Double = f match
+  case Circulo(r)  => math.Pi * r * r
+  case Cuadrado(l) => l * l
+
+def perimetro(f: Figura): Double = f match
+  case Circulo(r)  => 2 * math.Pi * r
+  case Cuadrado(l) => 4 * l
+
+Agregar un tipo de dato nuevo Triangulo es difícil, hay que agregar el case Triangulo en todas las funciones y así modificar todas las funciones que ya existen.
+
+Agregar una operación dibujar es fácil, hay que crear una función nueva y no tocamos nada de lo que ya existe 
+def dibujar(f: Figura): String = f match
+  case Circulo(r)  => "○"
+  case Cuadrado(l) => "□"
+
+
+
+sealed: Es una palabra que se puede poner antes de un trait o de una clase y que indica que todas las clases que extienden a ese trait o clase deben estar definidas en el mismo archivo.
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+
+Programación funcional---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Programación funcional: Es una forma de programar en la que los programas se construyen combinando funciones y evitando modificar datos. 
+Se basa en 6 ideas principales
+*Inmutabilidad, no hay que modificar datos sino crear nuevos datos.
+Ej:
+val lista = List(1, 2, 3)
+val dobles = lista.map(x => x * 2)   // lista nueva, la original no cambia
+
+
+*Funciones puras, es decir, funciones que no modifican variables externas, ni leen archivos, ni imprimen en pantalla.
+Ej:
+def sumar(a: Int, b: Int): Int = a + b   // pura: siempre da lo mismo y no cambia nada afuera
+
+
+*Las funciones son valores, se pueden guardar en variables, así se pueden pasar como argumento de otras funciones y como retorno de otras funciones.
+Ej:
+val duplicar = (x: Int) => x * 2       // guardada en una variable
+List(1, 2, 3).map(duplicar)            // pasada como argumento
+addPoints(10)                          // devuelve una función (currificación)
+case class State[S, A](run: S => (S, A))  // guardada en un campo
+
+
+*Funciones de orden superior, son funciones que reciben o devuelven funciones.
+Ej: map, filter, flatMap, foreach.
+
+
+*Estilo declarativo, se describe qué se quiere y no cómo hacerlo.
+Ej:
+// Estilo imperativo (cómo)
+var resultado = List[Int]()
+for (x <- lista) {
+  if (x % 2 == 0) resultado = resultado :+ x * 10
+}
+
+// Estilo declarativo (qué)
+lista.filter(x => x % 2 == 0).map(x => x * 10)
+
+
+*Composición, los programas se arman con piezas pequeñas.
+Ej: Encadenar filter, map, juntar varios State en un for.
+
+
+
+Expresión referencialmente transparente: Una expresión es referencialmente transparente si se puede reemplazar por su valor en cualquier parte del programa sin que cambie lo que hace el programa.
+
+
+Ej de expresión referencialmente transparente: Sea la función sumar
+def sumar(a: Int, b: Int): Int = a + b
+
+Tenemos que, la expresión sumar(2,3) es referencialmente transparente pues su valor siempre es 5.
+Así, val x = sumar(2, 3) + sumar(2, 3) lo podemos cambiar como val x = 5 + 5 pues el programa no cambia.
+
+
+Ej de expresión no referencialmente transparente: Sea la función siguiente
+var contador = 0
+def siguiente(): Int =
+  contador = contador + 1
+  contador	//Dentro de siguiente() se usa el contador que ya existe afuera, por eso el cambio que hacemos dentro de la función queda guardado después de que se termina la función
+
+Tenemos que, la expresión siguiente() cambia su valor según cuántas veces se llamó (primera llamada es 1, segunda llamada es 2, ...).
+Así, val y = siguiente() + siguiente() no lo podemos cambiar como val y = 1 + 1 pues el programa sí cambia (val y debe ser 3).
+
+
+Ej de expresión no referencialmente transparente: Sea la función saludar
+def saludar(): Int =
+  println("hola")
+  5
+
+Tenemos que, la expresión saludar() imprime "hola" y su valor siempre es 5.
+Así, val z = saludar() + saludar() no lo podemos cambiar como val z = 5 + 5 pues el programa sí cambia (val z debería imprimir dos veces "hola" y debe ser 10).
+
+
+
+Funciones puras: Una función es pura cuando sus llamadas son referencialmente transparentes.
+Una llamada es usar la función con argumentos concretos.
+Ej: sumar(2,3) es una llamada a sumar
+
+Todas las llamadas de una función son referencialmente transparentes cuando la función cumple dos condiciones
+1) Siempre devuelve lo mismo con los mismos argumentos.
+Ej: No importa cuántas veces se hace sumar(2, 3) siempre se devuelve 5
+
+2) No tiene efectos secundarios, es decir, no modifica variables externas, no imprime, etc.
+
+
+
+andThen: Es un método que tienen las funciones. Se usa de la forma f.andThen(g), donde f y g son funciones.
+
+Lo que hace es hacer la composición de funciones, primero aplica la función f y luego a ese resultado le aplica la función g, g(f(x)).
+
+Ej: Sean las siguientes funciones
+val parse: String => Int = _.toInt
+val double: Int => Double = _ * 2.0
+val stringify: Double => String = d => s"Result: $d"
+
+val pipeline = parse.andThen(double).andThen(stringify)  // aplica parse, al resultado le aplica double, al resultado le aplica stringfy.
+
+Así, pipeline("21") da "Result: 42.0".
+
+
+
+Función lambda: Son funciones que se escriben de forma rápida sin necesitar definirlas formalmente.
+Se escriben de la forma parámetros => cuerpoFunción.
+
+La => significa "se convierte en".
+Ej: x => x * 2 es una función lambda.
+
+
+
+Forma abreviada de escribir una función lambda: Ya vimos que las funciones lambdas son formas rápidas de definir una función.
+Se puede usar el _ para abreviar aún más una función lambda, donde el _ significa el parámetro.
+
+Ej: 
+_.toInt es lo mismo que x => x.toInt
+_ * 2.0 es lo mismo que x => x * 2.0
+
+
+
+Clausura: Una clausura es una función que usa una variable que no está en sus parámetros, es decir, usa una variable que viene desde afuera de la función. Así, la función captura esa variable y la recuerda.
+
+Ej:
+val factor = 3
+val multiplicar = (x: Int) => x * factor
+
+La función (x: Int) => x * factor es una clausura pues usa factor que es una variable de fuera de la función.
+
+
+Ej:
+def multiplicador(n: Int): Int => Int =
+  x => x * n          
+
+val triple = multiplicador(3)	// Es la función x => x * 3
+val doble  = multiplicador(2)	// Es la función x => x * 2
+
+triple(5)   // 15
+doble(5)    // 10
+
+La función x => x * n  es una clausura pues usa n que es una variable de fuera de la función.
+
+
+
+Currificación: Es escribir una función de varios parámetros como una cadena de funciones que reciben un parámetro cada una.
+Es más fácil verlo con un ejemplo.
+
+// función normal: recibe los dos parámetros juntos
+def sumar(a: Int, b: Int): Int = a + b
+sumar(2, 3)    // 5
+
+// función currificada: recibe los parámetros por separado
+def sumarC(a: Int)(b: Int): Int = a + b
+sumarC(2)(3)   // 2+3 = 5
+
+// función currificada equivalente: función que devuelve una función
+def sumarC(a: Int): Int => Int =
+  b => a + b
+sumarC(2)(3)   // 2+3 = 5
+
+
+Ej de función currificada que ya vimos:
+def addPoints(points: Int)(score: Int): (Int, Int) =
+  val next = score + points
+  (next, next)
+
+addPoints(10)(0) devuelve (10, 10)
+
+Al pasar solo un parámetro como en addPoints(10), Scala usa de forma implícita la versión currificada que usa solo un parámetro y que dentro tiene el otro parámetro como parámetro de la otra función.
+Así, Scala usa      
+def addPoints(points: Int): Int => (Int, Int) =
+  score =>                       
+    val next = score + points
+    (next, next)
+Así que addPoints(10) devuelve score => (score + 10, score + 10)
+
+
+
+fold: Sirve para reducir una colección a un solo valor mediante una operación, combinando sus elementos uno por uno. Hay dos fold, foldLeft y foldRight.
+
+
+
+foldLeft: Es un método que tienen las colecciones (List, Range, Vector, Option, etc.). Se usa de la forma colección.foldLeft(valorInicial)((acc, x) => nuevoAcc).
+
+Lo que hace es recorrer la colección de izquierda a derecha y va combinando sus elementos en un acumulador (acc), hasta quedar con un solo valor.
+1) El acumulador parte con el valor inicial.
+2) Por cada elemento, aplica la función a (acumulador, elemento) y el resultado pasa a ser el nuevo acumulador.
+3) Devuelve el último acumulador.
+
+Ej: 
+List(1, 2, 3).foldLeft(0)((acc, x) => acc + x) devuelve 6
+
+Ej:
+val planToRead = List("Pluto" -> 65, "Hokuto no Ken" -> 245, "Uzumaki" -> 19) //Los -> son pares, ("Pluto", 65), ("Hokuto no Ken", 245), ("Uzumaki", 19) y el item._2 toma el segundo elemento del par
+planToRead.foldLeft(0)((acc, item) => acc + item._2) devuelve 329
+
+
+
+foldRight: Es un método que tienen las colecciones (List, Range, Vector, Option, etc.). Se usa de la forma colección.foldRight(valorInicial)((x, acc) => nuevoAcc).
+
+Lo que hace es recorrer la colección de derecha a izquierda y va combinando sus elementos en un acumulador (acc), hasta quedar con un solo valor.
+1) El acumulador parte con el valor inicial.
+2) Por cada elemento, aplica la función a (elemento, acumulador) y el resultado pasa a ser el nuevo acumulador.
+3) Devuelve el último acumulador.
+
+Ej: 
+List(1, 2, 3).foldRight(0)((x, acc) => x + acc) devuelve 6
+
+Ej:
+val planToRead = List("Pluto" -> 65, "Hokuto no Ken" -> 245, "Uzumaki" -> 19)
+planToRead.foldRight(0)((item, acc) => acc + item._2) devuelve 329
+
+
+
+Ejercicio de foldLeft: Usar foldLeft  para calcular el máximo de una lista dada de números naturales (enteros no negativos). Para la lista vacía, devuelve 0.
+
+Una forma es
+def max(numbers: List[Int]): Int =
+  numbers.foldLeft(0)((acc, x) => if x>=acc then x else acc)
+
+Otra forma es
+def max(numbers: List[Int]): Int =
+  numbers.foldLeft(0)((acc, n) => math.max(acc, n))
+
+
+
+Ejercicio de foldLeft: Implementar map usando foldLeft
+def foldMap[A, B](as: List[A])(f: A => B): List[B] =
+  as.foldLeft(List.empty[B])((acc, a) => acc :+ f(a))	// acc :+ f(a) agrega el f(a) al final del acc que es una lista
+  
+
+Ejercicio de foldLeft: Escribir una función que invierta una lista
+def invert[A](as: List[A]): List[A] =
+  as.foldLeft(List.empty[A])((acc, a) => a :: acc)	// a :: acc agrega a al inicio del acc que es una lista
+
+
+
+collect: Es un método que tienen las colecciones (List, Range, Vector, Option, etc.). Se usa de la forma colección.collect { case patrón => resultado} y se puede tener más de un case.
+
+Lo que hace es filtrar y transformar al mismo tiempo
+*Los elementos que calcen con algún case se transforman con lo que va después del =>
+*Los elementos que no calcen con ningún case se descartan
+
+Ej:
+List(1, -2, 0, 5, -7).collect {
+  case x if x > 0 => "positivo: " + x
+  case x if x < 0 => "negativo: " + x
+}
+devuelve List("positivo: 1", "negativo: -2", "positivo: 5", "negativo: -7")
+
+Nótese que es lo mismo que hacer filter + map
+Ej: List(1, 2, 3, 4).collect { case x if x % 2 == 0 => x * 10 } es lo mismo que
+List(1, 2, 3, 4).filter(x => x % 2 == 0).map(x => x * 10)
+
+
+
+groupBy: Es un método que tienen las colecciones (List, Range, Vector, Option, etc.). Se usa de la forma colección.groupBy(x => clave).
+
+Lo que hace es agrupar los elementos según la clave que da la función.
+Devuelve un Map donde cada clave es un grupo y su valor es la colección de elementos que dieron esa clave.
+
+Ej: List(1, 2, 3, 4, 5).groupBy(x => x % 2 == 0) devuelve Map(false -> List(1, 3, 5), true -> List(2, 4))
+
+Ej: List("sol", "luna", "mar").groupBy(s => s.length) devuelve Map(3 -> List("sol", "mar"), 4 -> List("luna"))
+
+
+
+tap: Se usa de la forma valor.tap(x => acción). Necesita import scala.util.chaining.*
+Lo que hace es ejecutar la acción con el valor completo (no elemento por elemento) y devolver ese mismo valor sin cambios. 
+Sirve para hacer efectos, como imprimir, en medio de una cadena de métodos sin cortarla.
+
+Ej:
+List(1, 2, 3, 4)
+  .filter(x => x % 2 == 0)
+  .tap(x => println(x))   // imprime List(2, 4) y devuelve List(2, 4)
+  .map(x => x * 10)       // List(20, 40)
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+
+For comprehension---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Azúcar sintáctico: Es una forma cómoda o bonita de escribir algo que ya se podía escribir de otra manera.
+Ej:
+x+=1 es un azúcar sintáctico de x=x+1
+
+
+
+foreach: Es un método que tienen las colecciones (List, Range, Vector, Option, etc.). Se usa de la forma colección.foreach(función).
+
+Lo que hace es tomar la colección y aplicarle la función a cada elemento, pero no devuelve nada.
+
+Ej: List(1, 2, 3).foreach(x => println(x)) imprime 1, 2, 3.
+
+
+
+map: Es un método que tienen las colecciones (List, Range, Vector, Option, etc.). Se usa de la forma colección.map(función).
+
+Lo que hace es tomar la colección y aplicarle la función a cada elemento, devolviendo una colección nueva del mismo tamaño.
+
+Ej: List(1, 2, 3).map(x => x * 2) devuelve List(2, 4, 6), donde la función es x => x * 2
+
+Ej: List("hola", "chao").map(s => s.toUpperCase) devuelve List("HOLA", "CHAO"), donde la función es s => s.toUpperCase 
+
+
+
+filter: Es un método que tienen las colecciones (List, Range, Vector, Option, etc.). Se usa de la forma colección.filter(función).
+
+Lo que hace es tomar la colección y aplicarle la función a cada elemento, devolviendo una colección nueva.
+¿Qué elementos hay en esa colección nueva?
+Como la función devuelve true o false, se tiene que
+*Si la función devuelve true, el elemento estará en la colección nueva
+*Si la función devuelve false, el elemento no estará en la colección nueva
+
+
+
+flatMap: Es un método que tienen las colecciones (List, Range, Vector, Option, etc.). Se usa de la forma colección.flatMap(función).
+
+El problema que resuelve flatMap es cuando el map deja colecciones anidadas.
+Ej: List(1, 2, 3).map(x => List(x, x * 10)) devuelve List(List(1, 10), List(2, 20), List(3, 30))
+
+Lo que hace es lo mismo que el map pero al final le quita un nivel de colecciones (aplana).
+
+Ej: List(1, 2, 3).flatMap(x => List(x, x * 10)) devuelve List(1, 10, 2, 20, 3, 30)
+
+Además, flatMap = map + flatten
+Ej:
+List(1, 2, 3).map(x => List(x, x * 10))           // List(List(1, 10), List(2, 20), List(3, 30))
+List(1, 2, 3).map(x => List(x, x * 10)).flatten   // List(1, 10, 2, 20, 3, 30)
+List(1, 2, 3).flatMap(x => List(x, x * 10))       // List(1, 10, 2, 20, 3, 30)  ← lo mismo
+
+
+
+Ejercicio: Transformar una lista de oraciones en una lista de palabras.
+
+Un hint es usar String.split(x: String): Array[String], el cual es un método que divide el string usando el delimitador x.
+Ej: "Time is an ocean".split(" ")  ->  Array("Time", "is", "an", "ocean")
+
+Hay que completar la función def getWords(sentences: List[String]): List[String] = ???
+
+Así, se debe tener que getWords(List("Time is an ocean", "in a storm.", "")) devuelva List("Time", "is", "an", "ocean", "in", "a", "storm.").
+
+La solución es 
+def getWords(sentences: List[String]): List[String] =
+  sentences
+    .flatMap(_.split(" "))   // divide cada oración en palabras y las junta en una sola lista
+    .filter(_.nonEmpty)      // saca los strings vacíos que quedaron
+
+El desarrollo queda
+1) flatMap(_.split(" ")): a cada oración le aplica split, que da un Array
+"Time is an ocean"  ->  Array("Time", "is", "an", "ocean")
+"in a storm."       ->  Array("in", "a", "storm.")
+""                  ->  Array("")
+
+y como es flatMap (y no map), junta todo en una sola lista (el flatMap aplana), 
+List("Time", "is", "an", "ocean", "in", "a", "storm.", "")
+
+Si usáramos map quedaría List(Array("Time", "is", "an", "ocean"), Array("in", "a", "storm."), Array(""))
+
+2) filter(_.nonEmpty): saca el "" que quedó por la oración vacía
+List("Time", "is", "an", "ocean", "in", "a", "storm.")
+
+
+
+Métodos encadenados: Significa llamar a varios métodos, uno detrás de otro, así cada método trabaja sobre el resultado anterior.
+Los métodos se aplican de izquierda a derecha.
+Ej: List(1, 2, 3, 4, 5).filter(x => x % 2 == 1).map(x => x * 10)          
+
+
+
+Métodos anidados: Significa llamar a varios métodos, uno dentro de otro, así cada método trabaja sobre el resultado del método que está adentro.
+Los métodos se aplican de adentro hacia afuera.
+Ej: List(1, 2).flatMap(x => List('a', 'b').map(y => (x, y)))
+
+
+
+for comprehension: Es una forma más legible de escribir los métodos map, flatMap, y filter encadenados o anidados.
+Así, nosotros usamos for comprehension y el compilador lo traduce a las llamadas encadenadas o anidadas de esos métodos.
+
+Un for comprehension devuelve una colección nueva, donde cada elemento es lo que dio el yield en cada vuelta.
+El tipo de la colección que se devuelve es el del primer generador.
+
+Hay dos formas de usarlo, con variableIntermedia (menos común) o sin variableIntermedia (más común).
+
+
+*Con variableIntermedia
+for {
+ generador
+ filtro
+ definición (def de variableIntermedia)
+} yield variableIntermedia
+
+Donde
+*generador: Se sacan los elementos de la colección uno por uno.
+Es de la forma x <- e, vincula x con los valores proporcionados por e.
+
+*filtro: Se descartan los elementos que no cumplen la condición.
+Es de la forma if p(x), descarta los valores x tq p(x) es falso.
+
+*definición: Se define una variable intermedia donde se guarda la expresión que calcula el resultado que queremos hacer.
+Es de la forma variableIntermedia = Expresión que calcula el resultado.
+
+*yield variableIntermedia: Construye una colección nueva con el resultado de la expresión, por cada elemento que pasó los filtros.
+Es de la forma yield variableIntermedia.
+
+El esquema anterior a veces se hace horizontalmente, además, los componentes filtro y definición (def de variableIntermedia) son opcionales.
+
+
+*Sin variableIntermedia
+for {
+ generador
+ filtro
+} yield expresión
+
+Donde
+*generador: Se sacan los elementos de la colección uno por uno.
+Es de la forma x <- e, vincula x con los valores proporcionados por e.
+
+*filtro: Se descartan los elementos que no cumplen la condición.
+Es de la forma if p(x), descarta los valores x tq p(x) es falso.
+
+*yield expresión: Es la expresión que calcula el resultado que queremos hacer.
+Es de la forma yield f(x).
+
+El esquema anterior a veces se hace horizontalmente, además, el componente filtro es opcional.
+
+
+Todos los ejemplos siguientes son de for comprehension sin variableIntermedia.
+Más adelante vemos las reglas para pasar de for comprehension a no for comprehension.
+Ej map: 
+for (x <- List(1, 2, 3)) yield x * 2
+Lo anterior tiene generador.
+Es equivalente a hacer List(1, 2, 3).map(x => x * 2)
+
+
+Ej filter + map:
+for (x <- List(1, 2, 3, 4) if x % 2 == 0) yield x
+Lo anterior tiene generador y filtro. 
+Es equivalente a hacer List(1, 2, 3, 4).withFilter(x => x % 2 == 0).map(x => x)
+
+
+Ej flatMap + map:
+for {
+  x <- List(1, 2)
+  y <- List('a', 'b')
+} yield (x, y)
+Lo anterior tiene dos generadores.
+Es equivalente a hacer List(1, 2).flatMap(x => List('a', 'b').map(y => (x, y))), retorna List((1,a),(1,b),(2,a),(2,b)).
+
+Nótese que el map está dentro del flatMap y es parte de la función que el flatMap aplica a los elementos (después del =>).
+
+Cuando hay más de un generador, la regla es que todos los generadores menos el último se convierten en flatMap, y el último se convierte en map.
+
+
+Ej sin usar yield: 
+for (x <- List(1, 2, 3)) do println(x)
+Lo anterior tiene generador.
+Es equivalente a hacer List(1, 2, 3).foreach(x => println(x))
+
+
+Ej flatMap:
+Desde un for con yield nunca sale un flatMap solo, pues el último generador siempre se convierte en map.
+
+
+Ej flatMap + filter + map:
+for {
+  x <- 1 to 3
+  y <- 1 to 3
+  if x != y
+} yield x * y
+(1 to 3).flatMap(x => (1 to 3).withFilter(y => x!=y ).map(y => x*y))
+
+
+De los ejemplos anteriores vemos que
+*Cada generador nuevo hace que el código quede anidado pues el siguiente generador va dentro del flatMap anterior.
+*Cada filtro queda encadenado al generador que lo precede.
+
+
+
+Pasar de for comprehension a no for comprehension: Hay tres reglas que ayudan a eliminar el for.
+*Regla 3: Se usa cuando hay 2 o más generadores.
+El primer generador se vuelve flatMap y se mete todo el resto del for dentro de ese flatMap. De la forma
+for
+  x <- e1 
+  y <- e2 
+  ... 
+yield e3
+
+Se convierte a 
+
+e1.flatMap(x =>
+  for
+    y <- e2
+    ...
+  yield e3
+)
+
+
+*Regla 2: Se usa cuando hay algún filtro.
+El filtro se mete dentro del generador usando withFilter
+for                
+  x <- e1 if p(x)           
+  ...
+yield e2                     
+
+Se convierte a 
+                    
+for                
+  x <- e1.withFilter(x => p(x))             
+  ...
+yield e2  
+
+
+*Regla 1: Se usa cuando queda un solo generador + yield.
+El generador se convierte en map y lo del yield pasa a ser el cuerpo de la función.
+for
+  x <- e
+yield f(x)
+
+Se convierte a
+
+e.map(x => f(x))
+
+
+¿Cómo se usan las reglas?
+Las reglas siempre se aplican mirando el primer generador del for, de arriba hacia abajo. 
+Los pasos son los siguientes
+
+1) ¿El primer generador tiene un if pegado?
+Sí -> Regla 2 y vuelve al paso 1
+No -> sigue
+
+2) ¿Hay más de un generador?
+Sí -> Regla 3 y vuelve al paso 1 con el for de adentro
+No -> sigue
+
+3) Queda un solo generador + yield
+-> Regla 1 (map) y ya se terminó
+
+
+
+Ejemplo de cómo usar los pasos:
+for
+  i <- 1 until n
+  j <- 1 until i if isPrime(i + j)
+yield (i, j)
+
+Pasos:
+(1 until n).flatMap(i => 
+  for
+    j <- 1 until i if isPrime(i + j)
+  yield (i, j)
+)
+
+
+(1 until n).flatMap(i => 
+  for
+    j <- (1 until i).withFilter(j => isPrime(i + j))
+  yield (i, j)
+)
+
+
+(1 until n).flatMap(i => (1 until i).withFilter(j => isPrime(i + j)).map(j => (i, j)))
+
+NO son necesarios los paréntesis de (1 until n).flatMap(i => [(1 until i).withFilter(j => isPrime(i + j))].map(j => (i, j)))
+
+
+
+Pasar de no for comprehension a for comprehension: Se usan las mismas tres reglas, pero
+al revés.
+*Regla 1 al revés: Se usa cuando hay un map.
+El map se convierte en un generador, y el cuerpo de la función pasa a ser lo del yield.
+De la forma
+e.map(x => f(x))
+
+Se convierte a
+
+for
+  x <- e
+yield f(x)
+
+
+*Regla 2 al revés: Se usa cuando hay un withFilter (o filter) dentro de un generador.
+El withFilter se saca del generador y se convierte en un filtro if.
+for
+  x <- e1.withFilter(x => p(x))
+  ...
+yield e2
+
+Se convierte a
+
+for
+  x <- e1 if p(x)
+  ...
+yield e2
+
+
+*Regla 3 al revés: Se usa cuando hay un flatMap cuya función tiene adentro un for.
+El flatMap se convierte en el primer generador, y el for de adentro se pega debajo de él.
+e1.flatMap(x =>
+  for
+    y <- e2
+    ...
+  yield e3
+)
+
+Se convierte a
+
+for
+  x <- e1
+  y <- e2
+  ...
+yield e3
+
+
+¿Cómo se usan las reglas al revés?
+Las reglas se aplican de adentro hacia afuera.
+Se parte por el map (que siempre es lo más interno o lo último) y se va avanzando hacia afuera hasta el primer flatMap.
+Los pasos son los siguientes
+
+1) Buscar el map (lo más interno) y convertirlo en un for
+-> Regla 1 al revés
+
+2) ¿Al generador le quedó un withFilter (o filter)?
+Sí -> Regla 2 al revés y vuelve al paso 2
+No -> sigue
+
+3) ¿El for quedó dentro de la función de un flatMap?
+Sí -> Regla 3 al revés y vuelve al paso 2 con el for más grande
+No -> ya se terminó
+
+
+
+Ejemplo de cómo usar los pasos:
+(1 until n).flatMap(i => (1 until i).withFilter(j => isPrime(i + j)).map(j => (i, j)))
+
+(1 until n).flatMap(i =>
+  for
+    j <- (1 until i).withFilter(j => isPrime(i + j))
+  yield (i, j)
+)
+
+
+(1 until n).flatMap(i =>
+  for
+    j <- (1 until i) if isPrime(i + j)
+  yield (i, j)
+)
+
+
+for
+  i <- (1 until n)
+  j <- (1 until i) if isPrime(i + j)
+yield (i, j)
+
+
+
+Funtor: Es un tipo que tiene la capacidad de contener elementos y tiene un método map que permite transformar lo que está adentro sin cambiar la envoltura.
+Ej: List y Option son funtores.
+¿Por qué?
+List(1, 2, 3).map(x => x * 2) devuelve List(2, 4, 6), lo que sigue siendo List
+
+
+
+Mónada: Es un funtor que además tiene flatMap y tiene una forma de meter un valor en la envoltura.
+Ej: List y Option son mónadas
+¿Por qué?
+List tiene map, flatMap, y al hacer List(x) se mete x a la List.
+
+
+
+Option: Es un tipo que representa un valor que puede estar o no estar, así tiene dos formas posibles Some(valor) o None.
+Ej:
+def dividir(a: Int, b: Int): Option[Int] =
+  if b == 0 then None else Some(a / b)
+
+dividir(10, 2)   // Some(5)
+dividir(10, 0)   // None
+
+
+
+for comprehension con Option: El for con Option sirve para encadenar pasos donde se sabe que alguno puede fallar, así nos permite escribir como si todo saliera bien, y en caso de que un paso falle, ese paso devuelve None y así todo el resultado es None.
+
+Es más fácil verlo con ejemplos.
+
+
+Tenemos la siguiente función add
+def add(x: Option[Int], y: Option[Int]): Option[Int] =  // recibe dos Int opcionales y devuelve un Int opcional
+  for
+    v1 <- x          // si x tiene valor, lo saca y lo llama v1; si x es None, todo da None
+    v2 <- y          // si y tiene valor, lo saca y lo llama v2; si y es None, todo da None
+  yield v1 + v2      // suma v1 y v2 y envuelve el resultado en Some
+
+add(Some(1), Some(2))  devuelve  Some(3)
+add(Some(1), None) devuelve  None
+
+Si no usáramos for, la función add tendría que ser
+def add(x: Option[Int], y: Option[Int]): Option[Int] =
+  x match
+    case None => None
+    case Some(v1) =>
+      y match
+        case None => None
+        case Some(v2) => Some(v1 + v2)
+
+En lo anterior se tuvo que poner en casos lo cual es mucho más difícil de entender. 
+
+
+Tenemos el siguiente Map params, con datos de una persona
+val params = Map(
+  "name" -> "Ana",
+  "age"  -> "21",
+  "job"  -> "Developer"
+)
+
+Queremos armar un texto "nombre: trabajo", pero solo si están todos los datos, la edad es un número y la persona es mayor de edad.
+val result: Option[String] =               // el resultado es un String opcional
+  for
+    name    <- params.get("name")          // busca "name"; si existe, saca su valor y lo llama name; si no existe, todo da None
+    ageText <- params.get("age")           // busca "age"; si existe, saca su valor (texto) y lo llama ageText; si no existe, todo da None
+    age     <- ageText.toIntOption         // convierte ageText a Option[Int]; si es número, saca el valor y lo llama age; si no es número, todo da None
+    if age >= 18                           // si age es mayor o igual a 18, sigue; si es menor, todo da None
+    job     <- params.get("job")           // busca "job"; si existe, saca su valor y lo llama job; si no existe, todo da None
+  yield s"$name: $job"                     // arma el texto "name: job" y lo envuelve en Some
+
+result devuelve Some("Ana: Developer")
+si falta "job" devuelve None
+si "age" -> "veinte" devuelve None
+si "age" -> "15" devuelve None
+
+Si no usáramos for, result tendría que ser
+val result: Option[String] =
+  params.get("name") match
+    case None => None
+    case Some(name) =>
+      params.get("age") match
+        case None => None
+        case Some(ageText) =>
+          ageText.toIntOption match
+            case None => None
+            case Some(age) =>
+              if age < 18 then None
+              else
+                params.get("job") match
+                  case None => None
+                  case Some(job) => Some(s"$name: $job")
+
+En lo anterior se tuvo que poner en casos lo cual es mucho más difícil de entender. 
+
+
+En los dos ejemplos anteriores podríamos pensar que ya no estamos usando for comprehension con colecciones, pero aún es así porque la colección que estamos usando ahora es Option.
+
+
+
+case class: Es una clase pensada para guardar datos.
+Scala le agrega automáticamente varias cosas útiles que no tiene una clase normal, algunas características de las case class son
+*Una instancia de una case class se crea sin usar new (gracias al apply)
+Ej: Sea case class Persona(nombre: String, edad: Int), tenemos
+val p = Persona("Ana", 21)      
+
+*Los atributos de una instancia de una case class son públicos e inmutables (como si se definieran con val)
+¿Cómo modificamos los atributos?
+Como no podemos modificar directamente los atributos, hay que crear una nueva instancia que tenga los atributos ya modificados, para eso se tiene el copy (crea una copia de la instancia pero con la modificación que nosotros queramos en los atributos).
+Ej: val mayor = p.copy(edad = 22), así mayor es Persona(Ana, 22) y p sigue siendo Persona(Ana, 21)
+
+
+*Al comparar instancias de case class se compara por su contenido y no por su lugar en la memoria
+Ej: Persona("Ana", 21) == Persona("Ana", 21), da True
+
+*Se imprimen bonito y no en código raro como una clase normal
+Ej: println(p) imprime Persona(Ana,21)
+
+*Funciona con pattern matching (match y cases) (gracias al unapply)
+Ej: 
+p match
+  case Persona(n, e) => println(n + " tiene " + e + " años")
+
+
+
+State (No es lo mismo que el patrón de diseño State): Es una case class que guarda una función, esta función recibe un estado y devuelve una tupla (estado nuevo, resultado). Donde
+*Estado nuevo: Es el estado resultante después de la operación, es lo que ahora se considera estado actual
+*Resultado: Es el valor que entrega la operación como respuesta.
+
+¿Cómo lo hace?
+Tiene como parámetro una función de la forma S => (S, A), donde S es el tipo del estado y A es el tipo del resultado.
+
+Recordar que, como State recibe como parámetro una función, esta no se ejecuta hasta que se llama al atributo run del State pasándole el parámetro de la función (estado inicial).
+
+La def de State es case class State[S, A](run: S => (S, A))
+
+
+Ej:
+val add50 = State[Int, Boolean](score => (score + 50, score + 50 >= 100))
+El estado es de tipo S=Int (puntaje)
+El resultado es de tipo A=Boolean (si se llegó a 100 o más)
+ 
+Así, add50.run(30) devuelve (80, false)
+Así, add50.run(60) devuelve (110, true)
+
+
+Ej: 
+def addPoints(points: Int)(score: Int): (Int, Int) =  // suma points al score
+  val next = score + points                           // calcula el nuevo puntaje
+  (next, next)                                        // devuelve (nuevo estado, resultado)
+
+val addTen: State[Int, Int] =    // S = Int (puntaje), A = Int (resultado)
+  State(addPoints(10))           // guarda la función score => (score + 10, score + 10) en run
+
+Así, addTen.run(0) devuelve (10, 10) pues hizo (0+10, 0+10). Esto último pues la función addPoints es una función currificada que Scala la escribe como
+def addPoints(points: Int): Int => (Int, Int) =
+  score =>                       
+    val next = score + points
+    (next, next)
+Así que addPoints(10) devuelve score => (score + 10, score + 10)
+
+Así, en State(addPoints(10)) se le pasa a State como argumento la función
+score =>                       
+  val next = score + 10
+  (next, next)
+
+
+
+map en State: Sabemos que la idea de map es aplicarle una función a lo que hay adentro.
+Ej: 
+En una lista tiene dentro varios elementos, así el map aplica una función a cada elemento
+En un Option tiene dentro un valor, así el map aplica una función a ese valor
+
+En un State tiene dentro una función run, que al ejecutarse produce una tupla (estado nuevo, resultado). Así, el map aplica una función al resultado que produce run, y deja el estado nuevo igual.
+
+Como el resultado no existe hasta que se llama a run, el map no se aplica de inmediato. Lo que hace es crear un State nuevo.
+
+El run del State nuevo hace dos cosas
+1) Llama a la run original y guarda su (estado nuevo, resultado) 
+2) Aplica la función del map al resultado, retornando (estado nuevo, resultado nuevo)
+
+La def de map en State es
+def map[B](f: A => B): State[S, B] =
+  State(s =>
+    val (s1, a) = run(s)   // llama a la run original 
+    (s1, f(a))             // mismo estado nuevo, resultado transformado
+  )
+
+¿Por qué el run(s) llama a la run original?
+Porque map es un método definido dentro de la case class State.
+
+El state nuevo tiene la función 
+s =>
+  val (s1, a) = run(s)
+  (s1, f(a)) 
+Que recibe el estado s, luego llama a la run original con s y guarda la tupla resultante en (s1, a), y se retorna la tupla (s1, f(a)), es decir, le aplica la función del map al resultado.
+
+Vemos que este map sigue cumpliendo su def porque al aplicar la función mantiene la envoltura del State.
+
+Así, tenemos que
+val addTen = State(addPoints(10))   // guarda la función score => (score + 10, score + 10) en run
+
+addTen.run(0)                       // (10, 10)
+addTen.map(x => x * 2).run(0)       // (10, 20), el estado sigue en 10, el resultado se multiplicó por 2
+
+El addTen.map(x => x * 2) es el State nuevo. Su run es la función que se crea en la definición del map.
+El addTen.map(x => x * 2).run(0) llama a la run de ese State nuevo, con estado inicial 0, así
+1)addTen.run(0) da (10, 10), así que s1 = 10 y a = 10.
+2)f(10) da 10 * 2 = 20.
+3)Retorna (s1, f(a)) = (10, 20).
+
+
+
+flatMap en State: Sabemos que la idea de flatMap es aplicarle a lo que hay adentro una función que devuelve algo ya envuelto, y después quitar un nivel de envoltura.
+Ej:
+En una lista, la función devuelve una lista por cada elemento, y flatMap las junta en una sola lista.
+En un Option, la función devuelve un Option, y flatMap evita que quede Some(Some(...)).
+
+En un State, la función recibe el resultado que produce run y devuelve otro State, es decir, el siguiente paso. flatMap ejecuta ese siguiente State con el estado nuevo, así que no queda un State dentro de otro State.
+
+Como el resultado no existe hasta que se llama a run, el flatMap no se aplica de inmediato. Lo que hace es crear un State nuevo.
+
+El run del State nuevo hace tres cosas
+1) Llama a la run original y guarda su (estado nuevo, resultado).
+2) Le aplica la función del flatMap al resultado, obteniendo el siguiente State.
+3) Ejecuta la run de ese siguiente State con el estado nuevo, retornando su (estado nuevo, resultado).
+
+La def de flatMap en State es
+def flatMap[B](f: A => State[S, B]): State[S, B] =
+  State(s =>
+    val (s1, a) = run(s)   // llama a la run original
+    f(a).run(s1)           // obtiene el siguiente State y lo ejecuta con el estado nuevo
+  )
+
+¿Por qué el run(s) llama a la run original?
+Porque flatMap es un método definido dentro de la case class State, igual que map.
+
+Así, tenemos que
+val addTen  = State(addPoints(10))   // guarda la función score => (score + 10, score + 10) en run
+val addFive = State(addPoints(5))    // guarda la función score => (score + 5, score + 5) en run
+
+addTen.flatMap(r1 => addFive).run(0)   // (15, 15), primero suma 10 (estado 10) y luego suma 5 a ese estado
+
+El addTen.flatMap(r1 => addFive) es el State nuevo. Su run es la función que se crea en la definición del flatMap.
+
+El addTen.flatMap(r1 => addFive).run(0) llama a la run de ese State nuevo, con estado inicial 0, así
+1) addTen.run(0) da (10, 10), así que s1 = 10 y a = 10.
+2) f(10) da addFive.
+3) addFive.run(10) da (15, 15).
+
+
+
+
+Receta para calcular el retorno de un for que usa State para un algo.run(estadoInicial):
+
+Paso 0:  Mirar cómo está definido cada State del for.
+Ej: def addPoints(points: Int): State[Int, Int] = State(score => (score + points, points))
+Así, estado nuevo es score + points
+Así, resultado es points
+
+Paso 1: Armar una tabla con una fila por generador
+Generador | Estado antes | run da | Estado después | Variable
+
+
+Paso 2: Recorrer el for de arriba hacia abajo. En cada generador x <- algunState
+ 2.1) Estado antes = el estadoInicial (primera fila) o el Estado después de la fila anterior (resto de filas)
+ 2.2) Calcular algunState.run(estado antes), eso da (estado nuevo, resultado)
+ 2.3) Estado después = primer valor de la tupla
+ 2.4) Variable x = segundo valor de la tupla (el resultado).
+
+Si un State usa una variable anterior (ej: addPoints(a * 2)), hay que reemplazarla por su valor antes del paso 2.2.
+
+
+Paso 3: Calcular el yield reemplazando las variables por sus valores.
+
+
+Paso 4: Retorno final = (Estado después de la última fila, valor del yield)
+
+
+Ejemplo:
+addPoints(points) = State(score => (score + points, points))
+
+val game =
+  for
+    firstPoints  <- addPoints(10)
+    secondPoints <- addPoints(5)
+  yield (firstPoints, secondPoints)
+
+Se pide calcular qué retorna game.run(0).
+
+Generador      | Estado antes | run da   | Estado después | Variable
+addPoints(10)  | 0            | (10, 10) | 10             | firstPoints = 10
+addPoints(5)   | 10           | (15, 5)  | 15             | secondPoints = 5
+
+yield: (10, 5)
+Retorno final: (15, (10, 5))
+
+
+
+zip: Es un método que tienen las colecciones (List, Range, Vector, etc.). Se usa de la forma colección1.zip(colección2).
+
+Lo que hace es juntar dos colecciones en una sola colección de pares (tuplas), emparejando elemento por elemento según su posición: el primero con el primero, el segundo con el segundo, etc.
+Si una colección es más larga, los elementos que sobran se descartan.
+
+Ej: List(1, 2, 3).zip(List("a", "b", "c")) devuelve List((1,"a"), (2,"b"), (3,"c")).
+Ej: List(1, 2, 3).zip(List("a", "b")) devuelve List((1,"a"), (2,"b")).
+
+
+
+Ejercicio:
+def scalarProduct(xs: List[Double], ys: List[Double]): Double =
+  xs.zip(ys)
+  .map((x, y) => x * y)
+  .sum
+
+
+def scalarProduct(xs: List[Double], ys: List[Double]): Double =
+  (for ((x, y) <- xs.zip(ys)) yield x * y).sum
+
+
+
+zipWithIndex: Es un método que tienen las colecciones (List, Range, Vector, etc.). Se usa de la forma colección.zipWithIndex.
+
+Lo que hace es juntar cada elemento con su posición, devolviendo una colección de pares (elemento, posición). Las posiciones empiezan en 0.
+
+Ej: List("a", "b", "c").zipWithIndex devuelve List(("a",0), ("b",1), ("c",2)).
+
+
+
+drop: Es un método que tienen las colecciones (List, Range, Vector, etc.). Se usa de la forma colección.drop(n).
+
+Lo que hace es devolver una colección nueva sin los primeros n elementos.
+
+Ej: List(10, 20, 30, 40).drop(2) devuelve List(30, 40).
+Ej: List(10, 20).drop(5) devuelve List().
+
+
+
+contains: Es un método que tienen las colecciones (List, Range, Vector, etc.). Se usa de la forma colección.contains(x).
+
+Lo que hace es revisar si x está en la colección. Devuelve true si está y false si no.
+
+Ej: List("a", "b", "c").contains("b") devuelve true.
+Ej: List(1, 2, 3).contains(5) devuelve false.
+
+
+
+distinct: Es un método que tienen las colecciones (List, Range, Vector, etc.). Se usa de la forma colección.distinct.
+
+Lo que hace es devolver una colección nueva sin elementos repetidos, dejando solo la primera aparición de cada uno y manteniendo el orden.
+
+Ej: List(1, 2, 1, 3, 2).distinct devuelve List(1, 2, 3).
+
+
+
+Ejemplo de uso de for comprehension con zipWithIndex, drop, contains, y distinct:
+Considerando la misma base de datos de books.
+
+Tenemos que si queremos encontrar autores que aparecen en al menos dos libros distintos podemos usar el siguiente for comprehension
+for {
+  b1 <- books                    // por cada libro b1
+  b2 <- books if b1 != b2        // por cada libro b2 que NO sea el mismo que b1
+  a1 <- b1.authors               // por cada autor a1 de b1
+  a2 <- b2.authors if a1 == a2   // por cada autor a2 de b2, si es el mismo que a1
+} yield a1                        // entrega ese autor
+
+El problema de lo anterior es que devuelve duplicados pues el for prueba todos los pares de libros distintos (revisa (a,b) y (b,a)).
+
+La forma correcta de hacerlo es revisar cada par de libros una sola vez, esto mediante comparar cada libro solo con los que vienen después de él en la lista.
+(for {
+  (b1, i) <- books.zipWithIndex      // cada libro b1 junto a su posición i
+  b2 <- books.drop(i + 1)            // solo los libros que vienen DESPUÉS de b1
+  author <- b1.authors               // cada autor de b1
+  if b2.authors.contains(author)     // si ese autor también está en b2
+} yield author).distinct              // entrega el autor y quita repetidos
+
+
+
+Relación de for comprehension con las consultas SQL: El usar for comprehension es similar a hacer una consulta SQL, donde
+SELECT es el yield
+FROM es el <-
+WHERE es el if
+
+Ej:
+Tenemos la clase de Book de la forma
+case class Book(title: String, authors: String*)
+
+
+Tenemos la base de datos books de la forma
+val books = List(
+  Book(
+    "Introduction to Functional Programming",
+    "Bird, Richard", "Wadler, Phil"
+  ),
+  Book("Effective Java", "Bloch, Joshua"),
+  Book(
+    "Java Puzzlers",
+    "Bloch, Joshua", "Gafter, Neal"
+  ),
+  Book(
+    "Programming in Scala",
+    "Odersky, Martin", "Spoon, Lex", "Venners, Bill"
+  )
+)
+
+
+Podemos hacer el siguiente for comprehension
+for {
+  b <- books                   // DE los libros (FROM)
+  a <- b.authors               // y sus autores
+  if a.startsWith("Bird,")     // DONDE el autor sea Bird (WHERE)
+} yield b.title                // DAME el título (SELECT)
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
